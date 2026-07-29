@@ -34,6 +34,7 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: Theme.of(context).colorScheme.surface,
       body: CustomScrollView(
         slivers: [
           // The Main Sliver AppBar
@@ -62,7 +63,7 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
                     bottom: 1,
                   ),
                   child: ListTile(
-                    tileColor: Theme.of(context).colorScheme.onSecondary,
+                    tileColor: Theme.of(context).colorScheme.tertiary,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.only(
                         topLeft: Radius.circular(16),
@@ -93,7 +94,7 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
                     bottom: 2,
                   ),
                   child: ListTile(
-                    tileColor: Theme.of(context).colorScheme.onSecondary,
+                    tileColor: Theme.of(context).colorScheme.surface,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.only(
                         topLeft: Radius.circular(2),

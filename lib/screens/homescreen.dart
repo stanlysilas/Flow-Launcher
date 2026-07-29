@@ -42,7 +42,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     getWallpaper();
     isEditing = false;
     isDockOpen = false;
-    _dataFuture = _loadAllData();
+    _dataFuture = loadAllData();
     // WidgetsBinding.instance.addObserver(this);
     // SystemChrome.setSystemUIOverlayStyle(
     //   const SystemUiOverlayStyle(
@@ -50,17 +50,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     //     systemNavigationBarColor: Colors.transparent,
     //   ),
     // );
-    // WidgetsBinding.instance.addPostFrameCallback((_) {
-    //   if (_appDrawerController.isAttached) {
-    //     _appDrawerController.addListener(() {
-    //       setState(() {
-    //         // Calculate opacity based on the drawer's size.
-    //         // Opacity is 0 when closed and 0.5 when fully open.
-    //         drawerOpacity = _appDrawerController.size * 0.5;
-    //       });
-    //     });
-    //   }
-    // });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_appDrawerController.isAttached) {
+        _appDrawerController.addListener(() {
+          setState(() {
+            // Calculate opacity based on the drawer's size.
+            // Opacity is 0 when closed and 0.5 when fully open.
+            drawerOpacity = _appDrawerController.size * 0.5;
+          });
+        });
+      }
+    });
   }
 
   void toggleEditMode() {
@@ -78,9 +78,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void dispose() {
     // This is crucial to prevent memory leaks.
     longPressTimer?.cancel();
-    // appDragTimer?.cancel();
+    appDragTimer?.cancel();
     _appDrawerController.dispose();
-    // WidgetsBinding.instance.removeObserver(this);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
@@ -105,7 +105,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   // The corrected _loadAllData method
-  Future<Map<String, dynamic>> _loadAllData() async {
+  Future<Map<String, dynamic>> loadAllData() async {
     final box = await Hive.openBox('launcher_data');
 
     // 1. Declare as nullable: The result of box.get() can be null.
@@ -191,12 +191,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<List<AppInfo>> _getLaunchableApps() async {
-    final apps = await FlutterDeviceApps.listApps(
+    final box = Hive.box('launcher_data');
+    final appsSavedToLocal = box.get('appsSavedToLocal') ?? false;
+    if (appsSavedToLocal) {
+      // 1. If flag is true, load directly from Hive cache (Faster)
+      final List<dynamic>? appsListDynamic = box.get('all_apps_list');
+      if (appsListDynamic != null) {
+        final List<AppInfo> cachedApps = appsListDynamic
+            .map((app) => AppInfo.fromMap(app.cast<String, dynamic>()))
+            .toList();
+
+        // Note: Caching only saves on startup. It won't detect new installs/uninstalls
+        // until a full system fetch is done. We are accepting this compromise for speed.
+        return cachedApps;
+      }
+    }
+
+    // 2. If no cache or first run, fetch everything from the system (Slow but accurate)
+    final List<AppInfo> apps = await FlutterDeviceApps.listApps(
       includeSystem: true,
       onlyLaunchable: true,
       includeIcons: true,
     );
     apps.sort((a, b) => a.appName!.compareTo(b.appName!));
+
+    // 3. Save the fetched list to Hive for next time
+    await box.put('all_apps_list', apps.map((app) => app.toMap()).toList());
+    await box.put('appsSavedToLocal', true);
+
     return apps;
   }
 
@@ -377,12 +399,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           return Container(
             height: MediaQuery.of(context).size.height,
             width: MediaQuery.of(context).size.width,
-            color: Theme.of(context).primaryColor,
+            color: Theme.of(context).canvasColor,
             alignment: Alignment.center,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                CircularProgressIndicator(year2023: false),
+                CircularProgressIndicator(
+                  year2023: false,
+                  color: Theme.of(context).primaryColor,
+                ),
                 const SizedBox(height: 14),
                 Text('Loading your awesome homescreen'),
               ],
@@ -545,14 +570,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           // Display a Blur effect and dimming effect when editing is toggled
                           Positioned.fill(
                             child: AnimatedOpacity(
-                              opacity: isEditing ? 1.0 : 0.0,
+                              opacity: drawerOpacity,
                               duration: const Duration(milliseconds: 100),
                               child: BackdropFilter(
                                 filter: ImageFilter.blur(
                                   sigmaX: 15,
                                   sigmaY: 15,
                                 ),
-                                child: Container(color: Colors.black12),
+                                child: Container(color: Colors.black38),
                               ),
                             ),
                           ),
@@ -625,6 +650,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                                 style: TextStyle(
                                                   fontSize: 18,
                                                   fontWeight: FontWeight.w500,
+                                                  color: Theme.of(context)
+                                                      .primaryTextTheme
+                                                      .bodyMedium!
+                                                      .color,
                                                   shadows: [
                                                     Shadow(
                                                       offset: Offset(0, 0),
@@ -821,207 +850,231 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               ),
                             ),
                           ),
-                          // TODO: IMPLEMENT THE PAGE COUNTER DOTS (PLACEHOLDER AS OF NOW)
-                          // TODO: IT'S NOT WORKING, NOT DISPLAYING, DEBUG LATER WHEN IMPLEMENTING
-                          Container(
-                            height: 5,
-                            width: 32,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(100),
-                              color: Colors.red,
-                            ),
-                            child: Text('Page indicators'),
-                          ),
-                          // The dock of the HomeScreen
-                          // 3. DOCK OF THE HOMESCREEN BELOW THE APPGRID
                           Align(
                             alignment: Alignment.bottomCenter,
                             child: SafeArea(
-                              child: Container(
-                                // height: 100,
-                                padding: const EdgeInsets.only(
-                                  left: 12,
-                                  right: 12,
-                                  bottom: 8,
-                                  top: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  // color: Colors.white.withAlpha(80),
-                                  borderRadius: BorderRadius.only(
-                                    topLeft: Radius.circular(24),
-                                    topRight: Radius.circular(24),
-                                  ),
-                                ),
-                                child: Wrap(
-                                  runSpacing: 4,
-                                  children: [
-                                    // GridView Row section for the dock applications
-                                    GridView.builder(
-                                      padding: EdgeInsets.only(
-                                        left: 20,
-                                        right: 20,
+                              child: Stack(
+                                alignment: Alignment.topCenter,
+                                children: [
+                                  // TODO: IMPLEMENT THE PAGE COUNTER DOTS (PLACEHOLDER AS OF NOW)
+                                  // TODO: IT'S NOT WORKING, NOT DISPLAYING, DEBUG LATER WHEN IMPLEMENTING
+                                  // Container(
+                                  //   height: 15,
+                                  //   width: 32,
+                                  //   decoration: BoxDecoration(
+                                  //     borderRadius: BorderRadius.circular(100),
+                                  //     color: Colors.red,
+                                  //   ),
+                                  // ),
+                                  // The dock of the HomeScreen
+                                  // 3. DOCK OF THE HOMESCREEN BELOW THE APPGRID
+                                  Container(
+                                    // height: 100,
+                                    padding: const EdgeInsets.only(
+                                      left: 12,
+                                      right: 12,
+                                      bottom: 8,
+                                      top: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      // color: Colors.white.withAlpha(80),
+                                      borderRadius: BorderRadius.only(
+                                        topLeft: Radius.circular(24),
+                                        topRight: Radius.circular(24),
                                       ),
-                                      physics: NeverScrollableScrollPhysics(),
-                                      shrinkWrap: true,
-                                      gridDelegate:
-                                          SliverGridDelegateWithFixedCrossAxisCount(
-                                            crossAxisCount: 4,
-                                            childAspectRatio: 0.95,
-                                            crossAxisSpacing: 36,
+                                    ),
+                                    child: Wrap(
+                                      runSpacing: 4,
+                                      children: [
+                                        // GridView Row section for the dock applications
+                                        GridView.builder(
+                                          padding: EdgeInsets.only(
+                                            left: 20,
+                                            right: 20,
                                           ),
-                                      itemCount: 4,
-                                      itemBuilder: (context, index) {
-                                        final app = dockLayout[index];
-                                        return DragTarget<AppInfo>(
-                                          onWillAcceptWithDetails: (data) =>
-                                              true,
-                                          onAcceptWithDetails:
-                                              (DragTargetDetails details) {
-                                                final droppedApp = details.data;
-                                                onDockAppDropped(
-                                                  index,
-                                                  droppedApp,
+                                          physics:
+                                              NeverScrollableScrollPhysics(),
+                                          shrinkWrap: true,
+                                          gridDelegate:
+                                              SliverGridDelegateWithFixedCrossAxisCount(
+                                                crossAxisCount: 4,
+                                                childAspectRatio: 0.95,
+                                                crossAxisSpacing: 36,
+                                              ),
+                                          itemCount: 4,
+                                          itemBuilder: (context, index) {
+                                            final app = dockLayout[index];
+                                            return DragTarget<AppInfo>(
+                                              onWillAcceptWithDetails: (data) =>
+                                                  true,
+                                              onAcceptWithDetails:
+                                                  (DragTargetDetails details) {
+                                                    final droppedApp =
+                                                        details.data;
+                                                    onDockAppDropped(
+                                                      index,
+                                                      droppedApp,
+                                                    );
+                                                  },
+                                              builder:
+                                                  (
+                                                    context,
+                                                    candidateData,
+                                                    rejectedData,
+                                                  ) {
+                                                    return Container(
+                                                      decoration: BoxDecoration(
+                                                        border: Border.all(
+                                                          width: 3,
+                                                          // TODO: CHANGE THE COLOR HERE TO THE THEME COLOR
+                                                          color:
+                                                              candidateData
+                                                                  .isNotEmpty
+                                                              ? Colors.white
+                                                                    .withAlpha(
+                                                                      80,
+                                                                    )
+                                                              : Colors
+                                                                    .transparent,
+                                                        ),
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              16,
+                                                            ),
+                                                      ),
+                                                      child: app != null
+                                                          ? LongPressDraggable<
+                                                              AppInfo
+                                                            >(
+                                                              data: app,
+                                                              delay: Duration(
+                                                                milliseconds:
+                                                                    300,
+                                                              ),
+                                                              feedback:
+                                                                  Image.memory(
+                                                                    app.iconBytes!,
+                                                                    height: 60,
+                                                                    width: 60,
+                                                                  ),
+                                                              child: GestureDetector(
+                                                                onTap: () {
+                                                                  // If its Flow Launcher then open its settings page
+                                                                  if (app.packageName ==
+                                                                      'com.example.flow_launcher') {
+                                                                    // Navigate to the Flow Launcher settings page
+                                                                    Navigator.of(
+                                                                      context,
+                                                                    ).push(
+                                                                      MaterialPageRoute(
+                                                                        builder:
+                                                                            (
+                                                                              context,
+                                                                            ) =>
+                                                                                Settings(),
+                                                                      ),
+                                                                    );
+                                                                  }
+                                                                },
+                                                                onLongPress: () {
+                                                                  // TODO: IMPLEMENT THE POPUP MENU WITH APP SPECIFIC OPTIONS AND OTHERS
+                                                                  // Open Flow launcher settings if its long pressed
+                                                                  if (app.packageName ==
+                                                                      'com.example.flow_launcher') {
+                                                                    // Navigate to the Flow Launcher settings page
+                                                                    Navigator.of(
+                                                                      context,
+                                                                    ).push(
+                                                                      MaterialPageRoute(
+                                                                        builder:
+                                                                            (
+                                                                              context,
+                                                                            ) =>
+                                                                                Settings(),
+                                                                      ),
+                                                                    );
+                                                                  }
+                                                                },
+                                                                child: Image.memory(
+                                                                  app.iconBytes!,
+                                                                ),
+                                                              ),
+                                                              onDragStarted: () {
+                                                                setState(() {
+                                                                  dockLayout[index] =
+                                                                      null;
+                                                                });
+                                                              },
+                                                            )
+                                                          : null,
+                                                    );
+                                                  },
+                                            );
+                                          },
+                                        ),
+                                        // Search widget in the dock
+                                        // TODO: SUPPORT ON DEVICE SEARCH (FILES, CONTACTS ETC), DEFAULT BROWSER SEARCH, CUSTOM SEARCH ENGINE
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 24.0,
+                                          ),
+                                          child: SearchBar(
+                                            controller: searchController,
+                                            focusNode: searchFocusNode,
+                                            leading: IconButton(
+                                              padding: EdgeInsets.all(0),
+                                              icon: Image.asset(
+                                                'lib/assets/google2025Logo.png',
+                                                scale: 10,
+                                              ),
+                                              onPressed: () {
+                                                // Navigate to the Google App when tapped on the Google logo (If it's Google Search)
+                                                FlutterDeviceApps.openApp(
+                                                  searchBarApp.packageName!,
                                                 );
                                               },
-                                          builder: (context, candidateData, rejectedData) {
-                                            return Container(
-                                              decoration: BoxDecoration(
-                                                border: Border.all(
-                                                  width: 3,
-                                                  // TODO: CHANGE THE COLOR HERE TO THE THEME COLOR
-                                                  color:
-                                                      candidateData.isNotEmpty
-                                                      ? Colors.white.withAlpha(
-                                                          80,
-                                                        )
-                                                      : Colors.transparent,
-                                                ),
-                                                borderRadius:
-                                                    BorderRadius.circular(16),
-                                              ),
-                                              child: app != null
-                                                  ? LongPressDraggable<AppInfo>(
-                                                      data: app,
-                                                      delay: Duration(
-                                                        milliseconds: 300,
-                                                      ),
-                                                      feedback: Image.memory(
-                                                        app.iconBytes!,
-                                                        height: 60,
-                                                        width: 60,
-                                                      ),
-                                                      child: GestureDetector(
-                                                        onTap: () {
-                                                          // If its Flow Launcher then open its settings page
-                                                          if (app.packageName ==
-                                                              'com.example.flow_launcher') {
-                                                            // Navigate to the Flow Launcher settings page
-                                                            Navigator.of(
-                                                              context,
-                                                            ).push(
-                                                              MaterialPageRoute(
-                                                                builder:
-                                                                    (context) =>
-                                                                        Settings(),
-                                                              ),
-                                                            );
-                                                          }
-                                                        },
-                                                        onLongPress: () {
-                                                          // TODO: IMPLEMENT THE POPUP MENU WITH APP SPECIFIC OPTIONS AND OTHERS
-                                                          // Open Flow launcher settings if its long pressed
-                                                          if (app.packageName ==
-                                                              'com.example.flow_launcher') {
-                                                            // Navigate to the Flow Launcher settings page
-                                                            Navigator.of(
-                                                              context,
-                                                            ).push(
-                                                              MaterialPageRoute(
-                                                                builder:
-                                                                    (context) =>
-                                                                        Settings(),
-                                                              ),
-                                                            );
-                                                          }
-                                                        },
-                                                        child: Image.memory(
-                                                          app.iconBytes!,
-                                                        ),
-                                                      ),
-                                                      onDragStarted: () {
-                                                        setState(() {
-                                                          dockLayout[index] =
-                                                              null;
-                                                        });
-                                                      },
-                                                    )
-                                                  : null,
-                                            );
-                                          },
-                                        );
-                                      },
-                                    ),
-                                    // Search widget in the dock
-                                    // TODO: SUPPORT ON DEVICE SEARCH (FILES, CONTACTS ETC), DEFAULT BROWSER SEARCH, CUSTOM SEARCH ENGINE
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 24.0,
-                                      ),
-                                      child: SearchBar(
-                                        controller: searchController,
-                                        focusNode: searchFocusNode,
-                                        leading: IconButton(
-                                          padding: EdgeInsets.all(0),
-                                          icon: Image.asset(
-                                            'lib/assets/google2025Logo.png',
-                                            scale: 10,
-                                          ),
-                                          onPressed: () {
-                                            // Navigate to the Google App when tapped on the Google logo (If it's Google Search)
-                                            FlutterDeviceApps.openApp(
-                                              searchBarApp.packageName!,
-                                            );
-                                          },
-                                          onLongPress: () {},
-                                        ),
-                                        trailing: [
-                                          // TODO: CHANGE THIS ICON TO SOMETHING USEFUL LATER LIKE VOICE SEARCH OR REMOVE IT COMPLETELY
-                                          IconButton(
-                                            onPressed: () {},
-                                            icon: Icon(Icons.mic, size: 30),
-                                          ),
-                                          IconButton(
-                                            onPressed: () {},
-                                            icon: Icon(
-                                              Icons.g_translate,
-                                              size: 30,
+                                              onLongPress: () {},
                                             ),
-                                          ),
-                                        ],
-                                        onTap: () {
-                                          _appDrawerController
-                                              .animateTo(
-                                                1,
-                                                duration: Duration(
-                                                  milliseconds: 300,
+                                            trailing: [
+                                              // TODO: CHANGE THIS ICON TO SOMETHING USEFUL LATER LIKE VOICE SEARCH OR REMOVE IT COMPLETELY
+                                              IconButton(
+                                                onPressed: () {},
+                                                icon: Icon(Icons.mic, size: 30),
+                                              ),
+                                              IconButton(
+                                                onPressed: () {},
+                                                icon: Icon(
+                                                  Icons.g_translate,
+                                                  size: 30,
                                                 ),
-                                                curve: Curves.easeOut,
-                                              )
-                                              .then((value) {
-                                                setState(() {
-                                                  searchFocusNode.unfocus();
-                                                  showKeyboard = true;
-                                                });
-                                              });
-                                        },
-                                        onTapOutside: (event) {
-                                          searchController.clear();
-                                          searchFocusNode.unfocus();
-                                        },
-                                      ),
+                                              ),
+                                            ],
+                                            onTap: () {
+                                              _appDrawerController
+                                                  .animateTo(
+                                                    1,
+                                                    duration: Duration(
+                                                      milliseconds: 300,
+                                                    ),
+                                                    curve: Curves.easeOut,
+                                                  )
+                                                  .then((value) {
+                                                    setState(() {
+                                                      searchFocusNode.unfocus();
+                                                      showKeyboard = true;
+                                                    });
+                                                  });
+                                            },
+                                            onTapOutside: (event) {
+                                              searchController.clear();
+                                              searchFocusNode.unfocus();
+                                            },
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),

@@ -78,12 +78,15 @@ class AppStartingPoint extends StatelessWidget {
               return Container(
                 height: MediaQuery.of(context).size.height,
                 width: MediaQuery.of(context).size.width,
-                color: Theme.of(context).primaryColor,
+                color: Theme.of(context).canvasColor,
                 alignment: Alignment.center,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    CircularProgressIndicator(year2023: false),
+                    CircularProgressIndicator(
+                      year2023: false,
+                      color: Theme.of(context).primaryColor,
+                    ),
                     const SizedBox(height: 14),
                     Text('Entering Flow Launcher'),
                   ],

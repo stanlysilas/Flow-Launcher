@@ -107,6 +107,7 @@ class _AppDrawerState extends State<AppDrawer> {
       // },
       behavior: HitTestBehavior.opaque,
       child: SafeArea(
+        bottom: false,
         child: Container(
           height: MediaQuery.of(context).size.height,
           width: MediaQuery.of(context).size.width,
@@ -115,6 +116,7 @@ class _AppDrawerState extends State<AppDrawer> {
               topLeft: Radius.circular(24),
               topRight: Radius.circular(24),
             ),
+            color: Theme.of(context).canvasColor.withAlpha(220),
           ),
           child: Wrap(
             alignment: WrapAlignment.center,
@@ -126,7 +128,7 @@ class _AppDrawerState extends State<AppDrawer> {
                 width: 32,
                 margin: EdgeInsets.only(top: 16),
                 decoration: BoxDecoration(
-                  color: Colors.grey,
+                  color: Theme.of(context).colorScheme.primaryFixedDim,
                   borderRadius: BorderRadius.circular(100),
                 ),
               ),
@@ -160,10 +162,11 @@ class _AppDrawerState extends State<AppDrawer> {
                     });
                   },
                   backgroundColor: WidgetStatePropertyAll(
-                    Theme.of(context).primaryColor.withAlpha(150),
+                    Theme.of(context).canvasColor,
                   ),
                 ),
               ),
+              if (fullAppList.isEmpty) Text('No results'),
               // Favorite apps are displayed here
               // TODO: IMPLEMENT THE RECENTLY OPENED APPS OR MOST USED APPS OR SUGGESTED APPS HERE (4 APPS)
               // All Apps gridview
@@ -268,7 +271,7 @@ class _AppDrawerState extends State<AppDrawer> {
                   child: Container(
                     padding: EdgeInsets.symmetric(vertical: 16),
                     decoration: BoxDecoration(
-                      color: Theme.of(context).primaryColor.withAlpha(200),
+                      color: Theme.of(context).canvasColor,
                       borderRadius: BorderRadius.circular(24),
                     ),
                     child: ListTile(
